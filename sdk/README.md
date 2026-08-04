@@ -38,6 +38,26 @@ err := worker.Run()
 Payloads are JSON-decoded into `Job[T].Payload`; a handler returns the result
 bytes sent to Maqistor or an error reported as a failed job result.
 
+## Run in a Maqistor-managed container
+
+Package the application that creates the worker in a Docker image and reference
+that image from the queue's `managed_config`. Maqistor pulls the image, starts
+the requested replica count, and reconciles managed containers while external
+workers may still serve the same queue.
+
+The SDK does not prescribe an environment-variable configuration format. The
+worker image entrypoint must map its own configuration into `WorkerConnection`,
+queue name, concurrency, and handler. Maqistor forwards `env_file` and
+`env_vars` to managed containers, but it does not inject CA/client certificate
+files or Docker bind mounts. Provision the mTLS material safely inside the
+image's runtime environment, and use a `MaqistorAddr` that is routable from
+that container.
+
+Use an explicit image tag or immutable digest in `managed_config`; Maqistor
+rejects floating `latest` and `stable` tags. See the
+[top-level deployment guide](../README.md#deploy-workers) for the queue
+configuration and topology details.
+
 ## Lifecycle and shutdown
 
 `Run` owns one worker session and returns on connection, TLS, protocol, or
