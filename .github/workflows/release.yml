@@ -1,0 +1,41 @@
+name: Release Go SDK
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet packages
+        run: go vet ./...
+
+      - name: Test packages
+        run: go test ./...
+
+      - name: Verify dependencies
+        run: go mod verify
+
+      - name: Check module files are tidy
+        run: go mod tidy -diff
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
