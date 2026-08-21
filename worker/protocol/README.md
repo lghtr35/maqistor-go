@@ -7,13 +7,13 @@ remote errors.
 
 ## Use
 
-Most workers should use [the `sdk` package](../sdk/README.md), which manages
-mutual TLS, session lifecycle, concurrency, heartbeats, and graceful draining.
-Use `protocol` directly only when implementing another worker runtime or
-testing protocol compatibility.
+Most workers should use [the worker `sdk` package](../sdk/README.md), which
+manages mutual TLS, session lifecycle, concurrency, heartbeats, and graceful
+draining. Use `protocol` directly only when implementing another worker runtime
+or testing protocol compatibility.
 
 ```sh
-go get github.com/lghtr35/maqistor-go/protocol@v0.1.0
+go get github.com/lghtr35/maqistor-go/worker/protocol@latest
 ```
 
 `WireFrame` carries one `WorkerMessage` and uses protocol version 1.
@@ -26,6 +26,7 @@ shape of job results.
 
 ## Related documentation
 
-- [Maqistor Go SDK](../README.md) - worker installation and lifecycle.
-- [sdk](../sdk/README.md) - the preferred external-worker runtime.
+- [Maqistor Go SDK](../../README.md) - worker installation and lifecycle.
+- [worker/sdk](../sdk/README.md) - the preferred external-worker runtime.
+- [client/sdk](../../client/sdk/README.md) - application client SDK.
 - [Maqistor server](https://github.com/lghtr35/maqistor) - protocol and server configuration context.

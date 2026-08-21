@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/lghtr35/maqistor-go/protocol"
+	"github.com/lghtr35/maqistor-go/worker/protocol"
 )
 
 var (
@@ -27,10 +27,10 @@ var (
 )
 
 type Job[T any] struct {
-	Id             int64  `cbor:"id"`
-	DispatchId     string `cbor:"dispatch_id"`
-	ExecutionCount uint32 `cbor:"execution_count"`
-	Payload        T      `cbor:"payload"`
+	Id             int64  `json:"id"`
+	DispatchId     string `json:"dispatch_id"`
+	ExecutionCount uint32 `json:"execution_count"`
+	Payload        T      `json:"payload"`
 }
 
 type WorkerConnection struct {
@@ -73,7 +73,7 @@ func (w *Worker[T]) RunWithContext(ctx context.Context) error {
 		return err
 	}
 
-	conn, err := w.dialMTLS()
+	conn, err := w.dialMTLS(ctx)
 	if err != nil {
 		return err
 	}
@@ -134,7 +134,7 @@ func (w *Worker[T]) runWithConn(conn io.ReadWriteCloser, shutdown context.Contex
 	return <-writerDone
 }
 
-func (w *Worker[T]) dialMTLS() (*tls.Conn, error) {
+func (w *Worker[T]) dialMTLS(ctx context.Context) (io.ReadWriteCloser, error) {
 	cert, err := tls.LoadX509KeyPair(w.Connection.ClientCertPath, w.Connection.ClientKeyPath)
 	if err != nil {
 		return nil, err
@@ -153,7 +153,7 @@ func (w *Worker[T]) dialMTLS() (*tls.Conn, error) {
 		ServerName:   w.Connection.ServerName,
 		MinVersion:   tls.VersionTLS12,
 	}
-	return tls.Dial("tcp", w.Connection.MaqistorAddr, cfg)
+	return (&tls.Dialer{Config: cfg}).DialContext(ctx, "tcp", w.Connection.MaqistorAddr)
 }
 
 type outboundFrame struct {
@@ -205,8 +205,22 @@ func (w *Worker[T]) serve(
 				if state == sessionDraining {
 					return protocol.ErrMalformed
 				}
-				jobs.Add(1)
-				go w.executeJob(done, &jobs, jobErr, outbound, slots, message)
+				select {
+				case slots <- struct{}{}:
+					jobs.Add(1)
+					go w.executeJob(done, &jobs, jobErr, outbound, slots, message)
+				default:
+					runningJobs, freeSlots := capacitySnapshot(w.Concurrency, slots)
+					if err := sendAndWait(done, outbound, protocol.NewJobResultMessage(
+						message.JobId,
+						message.DispatchId,
+						protocol.NewErrorJobResult("worker at capacity"),
+						runningJobs,
+						freeSlots,
+					)); err != nil {
+						return err
+					}
+				}
 			case protocol.DrainingMessage:
 				if state != sessionAwaitingDrain {
 					return protocol.ErrMalformed
@@ -328,9 +342,19 @@ func (w *Worker[T]) executeJob(
 	m protocol.JobDispatchMessage,
 ) {
 	defer jobs.Done()
+	released := false
+	release := func() {
+		if released {
+			return
+		}
+		<-slots
+		released = true
+	}
+	defer release()
 
 	var payload T
 	if err := json.Unmarshal(m.Payload, &payload); err != nil {
+		release()
 		runningJobs, freeSlots := capacitySnapshot(w.Concurrency, slots)
 		w.reportJobError(done, jobErr, outbound, protocol.NewJobResultMessage(
 			m.JobId,
@@ -342,18 +366,15 @@ func (w *Worker[T]) executeJob(
 		return
 	}
 
-	// The bounded goroutine count is maintained by the semaphore-style channel.
-	// A job dispatched before draining is allowed to wait here until it can run.
-	select {
-	case slots <- struct{}{}:
-	case <-done:
-		return
-	}
-
 	var result []byte
 	var err error
 	func() {
-		defer func() { <-slots }()
+		defer func() {
+			if rec := recover(); rec != nil {
+				result = nil
+				err = fmt.Errorf("handler panic: %v", rec)
+			}
+		}()
 		result, err = w.Handler(Job[T]{
 			Id:             m.JobId,
 			DispatchId:     m.DispatchId,
@@ -361,6 +382,8 @@ func (w *Worker[T]) executeJob(
 			Payload:        payload,
 		})
 	}()
+
+	release()
 
 	jobResult := protocol.NewSuccessJobResult(result)
 	if err != nil {

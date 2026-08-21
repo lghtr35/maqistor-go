@@ -7,7 +7,7 @@ results, and participates in graceful server-coordinated draining.
 ## Install
 
 ```sh
-go get github.com/lghtr35/maqistor-go/sdk@v0.1.0
+go get github.com/lghtr35/maqistor-go/worker/sdk@latest
 ```
 
 ## Configure and run
@@ -18,6 +18,8 @@ and worker client identity. `NewWorker` accepts a queue name, a positive
 concurrency limit, and a handler for decoded job payloads.
 
 ```go
+import "github.com/lghtr35/maqistor-go/worker/sdk"
+
 worker := sdk.NewWorker(
 	sdk.WorkerConnection{
 		MaqistorAddr:   "127.0.0.1:7829",
@@ -36,7 +38,9 @@ err := worker.Run()
 ```
 
 Payloads are JSON-decoded into `Job[T].Payload`; a handler returns the result
-bytes sent to Maqistor or an error reported as a failed job result.
+bytes sent to Maqistor or an error reported as a failed job result. When every
+concurrency slot is busy, further dispatches are failed immediately with a
+`worker at capacity` job result instead of queueing unbounded work.
 
 ## Run in a Maqistor-managed container
 
@@ -55,7 +59,7 @@ that container.
 
 Use an explicit image tag or immutable digest in `managed_config`; Maqistor
 rejects floating `latest` and `stable` tags. See the
-[top-level deployment guide](../README.md#deploy-workers) for the queue
+[top-level deployment guide](../../README.md#deploy-workers) for the queue
 configuration and topology details.
 
 ## Lifecycle and shutdown
@@ -77,6 +81,7 @@ err := worker.RunWithContext(ctx)
 
 ## Related documentation
 
-- [Maqistor Go SDK](../README.md) - installation and a complete worker example.
-- [protocol](../protocol/README.md) - interoperable framing and message types.
+- [Maqistor Go SDK](../../README.md) - installation and a complete worker example.
+- [worker/protocol](../protocol/README.md) - interoperable framing and message types.
+- [client/sdk](../../client/sdk/README.md) - application client SDK.
 - [Maqistor server](https://github.com/lghtr35/maqistor) - queue and worker TLS configuration.

@@ -4,23 +4,28 @@
 [![Latest release](https://img.shields.io/github/v/release/lghtr35/maqistor-go?display_name=tag&sort=semver)](https://github.com/lghtr35/maqistor-go/releases/latest)
 [![License](https://img.shields.io/github/license/lghtr35/maqistor-go)](LICENSE)
 
-The Go implementation of the [Maqistor](https://github.com/lghtr35/maqistor)
-worker protocol. Use it to run mutually authenticated external workers that
-receive jobs from a Maqistor server. This repository does not contain the
-Maqistor server binary or a worker image, but an operator can package a Go
-worker that uses this SDK and let Maqistor supervise its Docker replicas.
+Go packages for [Maqistor](https://github.com/lghtr35/maqistor): a worker
+protocol and runtime for mutually authenticated external workers, plus a
+client SDK for application code. This repository does not contain the Maqistor
+server binary or a worker image, but an operator can package a Go worker that
+uses `worker/sdk` and let Maqistor supervise its Docker replicas.
 
 ## Install
 
-Install a released version of the SDK:
+Install a released version of the packages you need:
 
 ```sh
-go get github.com/lghtr35/maqistor-go/sdk@v0.1.0
+go get github.com/lghtr35/maqistor-go/worker/sdk@latest
+go get github.com/lghtr35/maqistor-go/worker/protocol@latest
+go get github.com/lghtr35/maqistor-go/client/sdk@latest
 ```
 
-The `sdk` and `protocol` packages are released together from this root Go
-module. Release tags (`vX.Y.Z`) are the publication mechanism used by Go
-tooling, so no separate package registry is required.
+All packages are released together from this root Go module. Release tags
+(`vX.Y.Z`) are the publication mechanism used by Go tooling, so no separate
+package registry is required.
+
+`worker/sdk` and `client/sdk` both use `package sdk`. Import with aliases when
+a file needs both.
 
 ## Run a worker
 
@@ -38,7 +43,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/lghtr35/maqistor-go/sdk"
+	"github.com/lghtr35/maqistor-go/worker/sdk"
 )
 
 func main() {
@@ -71,6 +76,46 @@ Cancelling the context asks Maqistor to drain the worker: the worker finishes
 jobs already accepted, reports their results, and closes the session. Supervise
 and restart the worker if `Run` or `RunWithContext` returns a connection, TLS,
 protocol, or remote error.
+
+## Submit jobs
+
+Use `client/sdk` against Maqistor's HTTP API. The response is only job identity
+and status; a connected worker is still required for execution.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/lghtr35/maqistor-go/client/sdk"
+)
+
+func main() {
+	client := sdk.NewMaqistorHTTPClient("http://127.0.0.1:7828")
+	ctx := context.Background()
+
+	if err := client.Health(ctx); err != nil {
+		log.Fatal(err)
+	}
+
+	job, err := client.Enqueue(ctx, sdk.JobRequest{
+		Name:    "example",
+		Payload: map[string]any{"message": "hello"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	same, err := client.GetJob(ctx, job.ID)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(same.ID, same.Name, same.Status)
+}
+```
 
 ## Deploy workers
 
@@ -124,16 +169,26 @@ for host, container, and remote-Docker layouts.
 
 ```text
 Maqistor server
-  <-> protocol package
-  <-> sdk package
+  <-> worker/protocol package
+  <-> worker/sdk package
   <-> your worker handler
+
+Application code
+  <-> client/sdk package
+  <-> Maqistor server
 ```
 
 | Concern | Resource |
 | --- | --- |
-| Worker construction, mTLS, concurrency, draining, and Docker packaging | [sdk](sdk/README.md) |
-| CBOR frames and worker message types | [protocol](protocol/README.md) |
+| Worker construction, mTLS, concurrency, draining, and Docker packaging | [worker/sdk](worker/sdk/README.md) |
+| CBOR frames and worker message types | [worker/protocol](worker/protocol/README.md) |
+| Application client (enqueue / query jobs) | [client/sdk](client/sdk/README.md) |
 | Server configuration and the language-neutral contract | [Maqistor](https://github.com/lghtr35/maqistor) |
+
+## Breaking change note
+
+`v0.1.x` used import paths `.../sdk` and `.../protocol`. Those paths are
+removed. Update imports to `.../worker/sdk` and `.../worker/protocol`.
 
 ## Development
 
@@ -147,4 +202,4 @@ go mod tidy -diff
 The CI workflow runs these checks for pull requests and updates to `main`.
 Pushing a `v*` tag runs the same checks and creates a GitHub Release. After
 releasing, verify distribution with
-`go get github.com/lghtr35/maqistor-go/sdk@vX.Y.Z`.
+`go get github.com/lghtr35/maqistor-go/worker/sdk@vX.Y.Z`.
